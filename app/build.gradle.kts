@@ -1,5 +1,6 @@
 import java.io.FileInputStream
 import java.util.Properties
+import org.gradle.api.tasks.testing.Test
 
 plugins {
     id("com.android.application")
@@ -279,6 +280,13 @@ android {
     sourceSets {
         getByName("debug").assets.srcDir("$projectDir/schemas")
     }
+}
+
+// 全量 Robolectric 单测会在同一测试 JVM 中加载大量 Android 运行时代理和图片解码器，
+// 默认堆上限不足以覆盖 2500+ 用例的累计占用。3 GiB 可与根项目 7 GiB Gradle daemon
+// 在 GitHub 16 GiB runner 上共存，同时避免测试尾段随机 OutOfMemoryError。
+tasks.withType<Test>().configureEach {
+    maxHeapSize = "3g"
 }
 
 // 彻底禁用 lintVital<Flavor>Release 任务（三 flavor 各一个），
