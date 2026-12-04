@@ -369,7 +369,7 @@ private fun ChatMessageWheel(
                 .background(colorScheme.scrim.copy(alpha = 0.14f * openProgress))
         )
 
-        // 半圆表盘底板：沿用 AiCode 悬浮卡的 surface + 1dp 细描边 + 柔和阴影
+        // 半圆表盘底板：沿用 SenseiCode 悬浮卡的 surface + 1dp 细描边 + 柔和阴影
         Surface(
             modifier = Modifier
                 .align(Alignment.CenterEnd)

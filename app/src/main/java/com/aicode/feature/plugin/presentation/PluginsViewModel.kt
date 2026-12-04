@@ -107,7 +107,7 @@ sealed interface PluginImportState {
         val origin: PluginInstallOrigin = PluginInstallOrigin(),
         /** 非官方在线安装需要使用者手动输入该插件的源码仓库地址。 */
         val expectedRepository: String? = null,
-        /** 展示用来源名称，例如「AiCode Plugins」。 */
+        /** 展示用来源名称，例如「SenseiCode Plugins」。 */
         val sourceLabel: String? = null,
         /** 来源是否在宿主官方白名单内；只有它为 true 时跳过手输仓库。 */
         val officialSource: Boolean = false,

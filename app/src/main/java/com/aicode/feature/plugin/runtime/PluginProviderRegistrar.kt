@@ -66,7 +66,7 @@ class PluginProviderRegistrar @Inject constructor(
         const val PLACEHOLDER_API_KEY = "plugin"
 
         /** 插件本地网关据此识别宿主当前会话；值由 provider 适配器发请求前替换。 */
-        const val SESSION_HEADER_NAME = "X-AiCode-Session-Id"
+        const val SESSION_HEADER_NAME = "X-SenseiCode-Session-Id"
         const val SESSION_HEADER_VALUE = "{{SESSION_ID}}"
     }
 }
