@@ -161,42 +161,44 @@ class SessionMaintenanceUseCase @Inject constructor(
         sourceSessionId: String,
         messageId: String,
         forkTitle: String
-    ): String? = try {
-        val target = agentMessageDao.getMessageById(messageId)
-        if (target == null || target.sessionId != sourceSessionId) return null
-        if (target.isCompactionMarker || target.isContextSummary) return null
-        val source = chatSessionDao.getById(sourceSessionId) ?: return null
+    ): String? {
+        return try {
+            val target = agentMessageDao.getMessageById(messageId)
+            if (target == null || target.sessionId != sourceSessionId) return null
+            if (target.isCompactionMarker || target.isContextSummary) return null
+            val source = chatSessionDao.getById(sourceSessionId) ?: return null
 
-        val copied = trimIncompleteTurnTail(
-            agentMessageDao.getMessagesBySessionOnce(sourceSessionId)
-                .filter { it.timestamp <= target.timestamp }
-        )
-        if (copied.isEmpty()) return null
+            val copied = trimIncompleteTurnTail(
+                agentMessageDao.getMessagesBySessionOnce(sourceSessionId)
+                    .filter { it.timestamp <= target.timestamp }
+            )
+            if (copied.isEmpty()) return null
 
-        val now = System.currentTimeMillis()
-        val fork = source.copy(
-            id = UUID.randomUUID().toString(),
-            title = forkTitle,
-            createdAt = now,
-            updatedAt = now,
-            goalTurnCount = 0,
-            goalStartInputTokens = 0,
-            goalStartOutputTokens = 0,
-            totalInputTokens = copied.sumOf { it.inputTokens },
-            totalOutputTokens = copied.sumOf { it.outputTokens },
-            lastInputTokens = 0,
-            isPinned = false,
-            parentId = null,
-            subagentType = null
-        )
-        chatSessionDao.upsert(fork)
-        agentMessageDao.insertAll(
-            copied.map { it.copy(id = UUID.randomUUID().toString(), sessionId = fork.id) }
-        )
-        fork.id
-    } catch (e: Exception) {
-        FileLogger.e(TAG, "分叉会话失败", e)
-        null
+            val now = System.currentTimeMillis()
+            val fork = source.copy(
+                id = UUID.randomUUID().toString(),
+                title = forkTitle,
+                createdAt = now,
+                updatedAt = now,
+                goalTurnCount = 0,
+                goalStartInputTokens = 0,
+                goalStartOutputTokens = 0,
+                totalInputTokens = copied.sumOf { it.inputTokens },
+                totalOutputTokens = copied.sumOf { it.outputTokens },
+                lastInputTokens = 0,
+                isPinned = false,
+                parentId = null,
+                subagentType = null
+            )
+            chatSessionDao.upsert(fork)
+            agentMessageDao.insertAll(
+                copied.map { it.copy(id = UUID.randomUUID().toString(), sessionId = fork.id) }
+            )
+            fork.id
+        } catch (e: Exception) {
+            FileLogger.e(TAG, "分叉会话失败", e)
+            null
+        }
     }
 }
 
