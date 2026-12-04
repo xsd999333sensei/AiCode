@@ -1,0 +1,70 @@
+name: APK
+
+# fork 仓库用：push main 或手动触发时构建 universal debug APK 并上传到 Artifacts。
+# debug 包 applicationId 为 com.aicode.debug，自动 debug 签名，不依赖任何 secrets，
+# 下载后可直接安装，与已安装的正式版同机共存。
+# 正式签名发版走 android-release.yml；合入前门禁走 ci.yml。
+on:
+  push:
+    branches: [ main ]
+    # 纯文档/资源改动不影响 APK，跳过省时间（与 ci.yml 保持一致）。
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'docs-site/**'
+      - 'LICENSE'
+      - '.gitignore'
+  workflow_dispatch:
+
+# 同分支新提交到来时取消正在跑的旧构建，省额度。
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Debug APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # versionCode 由 build.gradle.kts 的 gitCommitCount() 取 git rev-list --count HEAD，
+          # 浅克隆（默认 depth=1）会得到 1，必须拉完整历史，否则版本号错乱。
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x ./gradlew
+
+      # universal debug（arm64-v8a + x86_64，含两套容器镜像的通用包），与 ci.yml 冒烟同一任务。
+      # --stacktrace：失败时输出完整调用栈，便于定位 OOM/内存类根因。
+      - name: Build universal debug APK
+        run: ./gradlew :app:assembleUniversalDebug --stacktrace
+
+      # 产物重命名为 aicode-universal-debug-<sha7>.apk，短 sha 便于区分每次构建。
+      - name: Rename APK
+        run: |
+          set -e
+          mkdir -p dist
+          sha7="${GITHUB_SHA::7}"
+          cp "app/build/outputs/apk/universal/debug/app-universal-debug.apk" \
+             "dist/aicode-universal-debug-${sha7}.apk"
+          ls -lh dist/
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aicode-debug-${{ github.sha }}
+          # Artifacts 默认保留 90 天，无需显式配置。
+          path: dist/aicode-universal-debug-*.apk
+          if-no-files-found: error
