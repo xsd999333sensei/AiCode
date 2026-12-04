@@ -109,6 +109,7 @@ import com.aicode.feature.agent.domain.session.AgentChatRequest
 import com.aicode.feature.agent.domain.session.AgentChatRequestBus
 import com.aicode.feature.agent.domain.session.AgentRunStateStore
 import com.aicode.feature.agent.domain.session.SessionUseCase
+import com.aicode.feature.agent.domain.session.SessionMaintenanceUseCase
 import com.aicode.feature.agent.domain.session.SessionSelectionStore
 import com.aicode.feature.agent.domain.session.MessagePersistenceUseCase
 import kotlinx.coroutines.flow.Flow
@@ -189,6 +190,7 @@ class AIAgentViewModel @Inject constructor(
     private val askUserQuestionManager: AskUserQuestionManager,
     private val containerEngine: LinuxContainerEngine,
     private val sessionUseCase: SessionUseCase,
+    private val sessionMaintenance: SessionMaintenanceUseCase,
     private val sessionSelectionStore: SessionSelectionStore,
     private val messagePersistenceUseCase: MessagePersistenceUseCase,
     private val planApprovalManager: PlanApprovalManager,
@@ -3045,28 +3047,18 @@ class AIAgentViewModel @Inject constructor(
 
     /** 重命名会话标题。仅更新 title，不改 updatedAt，列表顺序保持不变。 */
     fun renameSession(id: String, newTitle: String) = viewModelScope.launch {
-        val trimmed = newTitle.trim()
-        if (trimmed.isEmpty()) return@launch
-        sessionUseCase.updateTitle(id, trimmed)
+        sessionMaintenance.renameSession(id, newTitle)
     }
 
     /** 置顶/取消置顶会话。置顶后排在列表最前（置顶分组），不改 updatedAt。 */
     fun togglePinSession(id: String) = viewModelScope.launch {
         val pinned = sessions.value.find { it.id == id }?.isPinned ?: return@launch
-        sessionUseCase.updatePinned(id, !pinned)
+        sessionMaintenance.setPinned(id, !pinned)
     }
 
     /** 导出单个会话为无密码备份格式（tar.gz），流式写入 [output]（调用方打开，本方法负责关闭）。成功回调 true，失败回调 false。 */
     fun exportSession(sessionId: String, output: OutputStream, onResult: (Boolean) -> Unit) = viewModelScope.launch {
-        try {
-            backupManager.exportSession(sessionId, output)
-            onResult(true)
-        } catch (e: Exception) {
-            FileLogger.e("AIAgentViewModel", "exportSession failed", e)
-            onResult(false)
-        } finally {
-            runCatching { output.close() }
-        }
+        onResult(sessionMaintenance.exportSession(sessionId, output))
     }
 
     private suspend fun ensureSession(): String {
@@ -3079,52 +3071,17 @@ class AIAgentViewModel @Inject constructor(
     }
 
     /** 新建会话并落库，返回 id。 */
-    private suspend fun createAndUpsertSession(workspacePath: String): String {
-        val s = createSession(workspacePath)
-        sessionUseCase.upsertSession(s)
-        return s.id
-    }
-
-    /**
-     * 创建新会话并按「新会话默认模型」绑定 provider/model；未设置默认时回退全局 active provider。
-     * 所有新建会话的入口（冷启动、新建、删除兜底、ensureSession）都走这里。
-     */
-    private suspend fun createSession(workspacePath: String): ChatSessionEntity {
-        val providerId = defaultModelSettingsRepository.getDefaultProviderId().takeIf { it.isNotBlank() }
-        val model = defaultModelSettingsRepository.getDefaultModel().takeIf { it.isNotBlank() }
-        val effort = if (providerId != null && model != null) {
-            modelReasoningEffortRepository.get(providerId, model) ?: ReasoningEffort.MEDIUM.name
-        } else {
-            ReasoningEffort.MEDIUM.name
-        }
-        return sessionUseCase.newSessionEntity(
-            workspacePath = workspacePath,
-            providerId = providerId,
-            model = model,
-            reasoningEffort = effort
-        )
-    }
+    private suspend fun createAndUpsertSession(workspacePath: String): String =
+        sessionMaintenance.createAndUpsertSession(workspacePath)
 
     // endregion
 
     fun updateMessageContent(messageId: String, newContent: String) = viewModelScope.launch {
-        try {
-            messagePersistenceUseCase.updateContent(messageId, newContent)
-        } catch (e: Exception) {
-            FileLogger.e(TAG, "更新消息失败", e)
-        }
+        sessionMaintenance.updateMessageContent(messageId, newContent)
     }
 
     fun deleteMessage(messageId: String) = viewModelScope.launch {
-        try {
-            val msg = agentMessageDao.getMessageById(messageId)
-            if (msg != null && msg.role == MessageRole.USER.name) {
-                agentMessageDao.deleteMessagesAfterTimestamp(msg.sessionId, msg.timestamp)
-            }
-            agentMessageDao.deleteMessageById(messageId)
-        } catch (e: Exception) {
-            FileLogger.e(TAG, "删除消息失败", e)
-        }
+        sessionMaintenance.deleteMessage(messageId)
     }
 
     /**
@@ -3137,58 +3094,13 @@ class AIAgentViewModel @Inject constructor(
      */
     fun forkFromMessage(messageId: String) = viewModelScope.launch {
         val sourceId = _currentSessionId.value ?: return@launch
-        try {
-            val target = agentMessageDao.getMessageById(messageId) ?: return@launch
-            if (target.sessionId != sourceId) return@launch
-            if (target.isCompactionMarker || target.isContextSummary) return@launch
-            val source = chatSessionDao.getById(sourceId) ?: return@launch
-
-            val copied = trimIncompleteTurnTail(
-                agentMessageDao.getMessagesBySessionOnce(sourceId).filter { it.timestamp <= target.timestamp }
-            )
-            if (copied.isEmpty()) return@launch
-
-            val now = System.currentTimeMillis()
-            val fork = source.copy(
-                id = UUID.randomUUID().toString(),
-                title = context.getString(R.string.chat_fork_title, source.title),
-                createdAt = now,
-                updatedAt = now,
-                goalTurnCount = 0,
-                goalStartInputTokens = 0,
-                goalStartOutputTokens = 0,
-                totalInputTokens = copied.sumOf { it.inputTokens },
-                totalOutputTokens = copied.sumOf { it.outputTokens },
-                lastInputTokens = 0,
-                isPinned = false,
-                parentId = null,
-                subagentType = null
-            )
-            chatSessionDao.upsert(fork)
-            agentMessageDao.insertAll(
-                copied.map { it.copy(id = UUID.randomUUID().toString(), sessionId = fork.id) }
-            )
-            selectSession(fork.id)
-        } catch (e: Exception) {
-            FileLogger.e(TAG, "分叉会话失败", e)
-        }
-    }
-
-    /**
-     * 截齐尾部不完整的轮次：末尾是 TOOL 行（配对的 assistant 工具调用被截走）或带
-     * toolCalls 的 ASSISTANT 行（工具结果在截断点之后）时从末尾逐行丢弃，保证副本
-     * 以完整轮次收尾——否则回放时出现悬挂 tool_use，Anthropic 等端点会直接 400。
-     */
-    private fun trimIncompleteTurnTail(messages: List<AgentMessageEntity>): List<AgentMessageEntity> {
-        var result = messages
-        while (result.isNotEmpty()) {
-            val last = result.last()
-            val incomplete = last.role == MessageRole.TOOL.name ||
-                (last.role == MessageRole.ASSISTANT.name && !last.toolCallsJson.isNullOrBlank())
-            if (!incomplete) break
-            result = result.dropLast(1)
-        }
-        return result
+        val source = chatSessionDao.getById(sourceId) ?: return@launch
+        val forkId = sessionMaintenance.forkFromMessage(
+            sourceSessionId = sourceId,
+            messageId = messageId,
+            forkTitle = context.getString(R.string.chat_fork_title, source.title)
+        ) ?: return@launch
+        selectSession(forkId)
     }
 
 }
