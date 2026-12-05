@@ -10,6 +10,7 @@ import com.aicode.feature.agent.presentation.MessageRole
 import com.aicode.feature.backup.domain.BackupManager
 import com.aicode.feature.settings.data.repository.DefaultModelSettingsRepository
 import com.aicode.feature.settings.data.repository.ModelReasoningEffortRepository
+import com.aicode.feature.workspace.domain.model.WorkspaceRef
 import java.io.OutputStream
 import java.util.UUID
 import javax.inject.Inject
@@ -45,8 +46,8 @@ class SessionMaintenanceUseCase @Inject constructor(
     // ──────────────────────────────────────────────────────────────
 
     /** 新建会话并落库，返回 id。 */
-    suspend fun createAndUpsertSession(workspacePath: String): String {
-        val session = newSessionEntity(workspacePath)
+    suspend fun createAndUpsertSession(workspaceRef: WorkspaceRef, workspacePath: String): String {
+        val session = newSessionEntity(workspaceRef, workspacePath)
         sessionUseCase.upsertSession(session)
         return session.id
     }
@@ -55,7 +56,7 @@ class SessionMaintenanceUseCase @Inject constructor(
      * 创建新会话并按「新会话默认模型」绑定 provider/model；未设置默认时回退全局 active provider。
      * 所有新建会话的入口（冷启动、新建、删除兜底、ensureSession）都走这里。
      */
-    suspend fun newSessionEntity(workspacePath: String): ChatSessionEntity {
+    suspend fun newSessionEntity(workspaceRef: WorkspaceRef, workspacePath: String): ChatSessionEntity {
         val providerId = defaultModelSettingsRepository.getDefaultProviderId().takeIf { it.isNotBlank() }
         val model = defaultModelSettingsRepository.getDefaultModel().takeIf { it.isNotBlank() }
         val effort = if (providerId != null && model != null) {
@@ -64,6 +65,7 @@ class SessionMaintenanceUseCase @Inject constructor(
             ReasoningEffort.MEDIUM.name
         }
         return sessionUseCase.newSessionEntity(
+            workspaceRef = workspaceRef,
             workspacePath = workspacePath,
             providerId = providerId,
             model = model,
@@ -71,12 +73,6 @@ class SessionMaintenanceUseCase @Inject constructor(
         )
     }
 
-    /** 取工作区第一个会话，没有就新建一个。返回会话 id；工作区为空时返回 null。 */
-    suspend fun firstOrCreateSessionOfWorkspace(workspacePath: String): String? {
-        if (workspacePath.isBlank()) return null
-        return sessionUseCase.getFirstSessionOfWorkspace(workspacePath)?.id
-            ?: createAndUpsertSession(workspacePath)
-    }
 
     // ──────────────────────────────────────────────────────────────
     // 改名 / 置顶
