@@ -53,6 +53,7 @@ This project is a rebrand of [AiCode](https://github.com/jieapi/aicode) (GPL-3.0
 - [OpenCode](https://github.com/anomalyco/opencode) — terminal AI coding tool, the core inspiration of the upstream project
 - [Termux](https://github.com/termux/termux-app) — Android terminal emulator, source of the terminal components and PRoot approach
 - [Kelivo](https://github.com/Chevey339/kelivo) — cross-platform LLM chat client, UI design reference
+- DeepSeek Harness — AI coding client used to develop this fork (rebrand and upstream sync); a development tool, not a runtime dependency
 
 ## License
 

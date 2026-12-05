@@ -62,6 +62,7 @@ SenseiCode 是运行在 Android 上的通用 AI Coding Agent，把一套完整�
 - [OpenCode](https://github.com/anomalyco/opencode) — 终端 AI 编码工具，上游项目的核心灵感来源
 - [Termux](https://github.com/termux/termux-app) — Android 终端模拟器，提供了终端组件与 PRoot 方案
 - [Kelivo](https://github.com/Chevey339/kelivo) — 跨平台 LLM 聊天客户端，AI 对话界面设计参考
+- DeepSeek Harness — AI 编码客户端，本项目的品牌改造与上游同步等二次开发工作借助其完成（开发工具，非运行依赖）
 
 ## 开源协议
 
